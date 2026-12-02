@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hangman - Day 7 Python Project</title>
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #0d1117;
+      color: #c9d1d9;
+      font-family: "Fira Code", "Cascadia Code", Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .header {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 1.1rem; color: #58a6ff; }
+    button {
+      background: #238636;
+      color: #ffffff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #2ea043; }
+    #terminal {
+      width: 100%;
+      max-width: 760px;
+      height: 72vh;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 16px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      line-height: 1.45;
+      font-size: 0.95rem;
+    }
+    .input-line {
+      display: flex;
+      align-items: center;
+      margin-top: 4px;
+    }
+    .prompt-text { color: #7ee787; }
+    #cmd-input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.95rem;
+      flex: 1;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Day 7: Hangman</h1>
+    <button onclick="location.reload()">Play Again</button>
+  </div>
+  <div id="terminal">Loading Python engine... please wait a moment.</div>
+
+  <script id="python-code" type="text/plain">
+stages = [r'''
+  +---+
+  |   |
+  O   |
+ /|\  |
+ / \  |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+  O   |
+ /|\  |
+ /    |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+  O   |
+ /|\  |
+      |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+  O   |
+ /|   |
+      |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+  O   |
+  |   |
+      |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+  O   |
+      |
+      |
+      |
+=========
+''', r'''
+  +---+
+  |   |
+      |
+      |
+      |
+      |
+=========
+''']
+word_list = ["aardvark", "baboon", "camel"]
+import random
+
+chosen_word = random.choice(word_list)
+word = []
+for letter in chosen_word:
+    word.append("_")
+
+life = 6
+
+while "_" in word and life > 0:
+    print("Word to guess: " + "".join(word))
+    guess = input("Guess a letter: ").lower()
+    for i, letter in enumerate(chosen_word):
+        if letter == guess:
+            word[i] = letter
+    if guess in word:
+        print("correct")
+        print("Word to guess: " + "".join(word))
+    else:
+        print(f"You guessed {guess}, that is not in the word, You lose a life")
+        life -= 1
+    print(stages[life])
+    print(f"{life}/6 life left")
+
+if life == 0:
+    print("You Lose")
+else:
+    print("You Win")
+  </script>
+
+  <script>
+    const terminal = document.getElementById("terminal");
+
+    function appendOutput(text) {
+      const span = document.createElement("span");
+      span.textContent = text;
+      terminal.appendChild(span);
+      terminal.scrollTop = terminal.scrollHeight;
+    }
+
+    window.js_input = function (promptText) {
+      return new Promise((resolve) => {
+        const line = document.createElement("div");
+        line.className = "input-line";
+
+        const label = document.createElement("span");
+        label.className = "prompt-text";
+        label.textContent = promptText || "";
+
+        const input = document.createElement("input");
+        input.id = "cmd-input";
+        input.type = "text";
+        input.autocomplete = "off";
+        input.autocapitalize = "none";
+
+        line.appendChild(label);
+        line.appendChild(input);
+        terminal.appendChild(line);
+        input.focus();
+        terminal.scrollTop = terminal.scrollHeight;
+
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            const val = input.value;
+            line.remove();
+            appendOutput((promptText || "") + val + "\n");
+            resolve(val);
+          }
+        });
+      });
+    };
+
+    async function main() {
+      const pyodide = await loadPyodide();
+      terminal.textContent = "";
+
+      const userCode = document.getElementById("python-code").textContent;
+      pyodide.globals.set("USER_CODE", userCode);
+
+      await pyodide.runPythonAsync(`
+import sys, ast, js
+
+class TerminalOutput:
+    def write(self, text):
+        js.appendOutput(text)
+    def flush(self):
+        pass
+
+sys.stdout = TerminalOutput()
+sys.stderr = TerminalOutput()
+
+async def async_input(prompt=""):
+    return await js.js_input(prompt)
+
+tree = ast.parse(USER_CODE)
+
+class InputTransformer(ast.NodeTransformer):
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id == "input":
+            node.func.id = "async_input"
+            return ast.Await(value=node)
+        return node
+
+tree = InputTransformer().visit(tree)
+ast.fix_missing_locations(tree)
+
+func_def = ast.AsyncFunctionDef(
+    name="__main_game__",
+    args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
+    body=tree.body,
+    decorator_list=[]
+)
+module = ast.Module(body=[func_def], type_ignores=[])
+ast.fix_missing_locations(module)
+
+exec(compile(module, "<hangman>", "exec"), globals())
+await __main_game__()
+      `);
+    }
+
+    main();
+  </script>
+</body>
+</html>
